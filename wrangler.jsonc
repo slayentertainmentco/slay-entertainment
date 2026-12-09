@@ -11,5 +11,7 @@
   // Keep account IDs and anything else identifying OUT of this file.
   "name": "slay-entertainment",
   "compatibility_date": "2026-07-01",
-  "pages_build_output_dir": "."
+  "pages_build_output_dir": ".",
+  // Visit counter (10 Dec 2026). VISIT_COUNTER_KEY is a secret: wrangler pages secret put VISIT_COUNTER_KEY
+  "vars": { "VISIT_COUNTER_URL": "https://visit-counter.nicolakharvey.workers.dev" }
 }
