@@ -1,4 +1,4 @@
-// COPY of ~/Projects/visit-counter/client/visit-counter.js (the master). Change it there, then copy it here.
+// COPY of ~/Projects/visit-counter/client/visit-counter.js (the master). Change it there, then run scripts/sync-copies.sh.
 // Visit counter, the part that lives in each site. Copied into the site as one file; it has no dependencies.
 //
 // It runs on the site's own server after the page has been sent, so it adds nothing to the page, no script, no
@@ -70,7 +70,7 @@ export async function sendVisit(site, request, env) {
     const ua = request.headers.get("user-agent") || "";
     const body = JSON.stringify({
       site,
-      path: url.pathname,
+      path: redactPath(url.pathname),
       ref: refHost(request, url),
       country: (request.cf && request.cf.country) || "XX",
       v: await visitorHash(key, ip, ua, brisbaneDay())
@@ -104,4 +104,24 @@ export function withVisitCounter(site, request, response, env, ctx) {
     // never in the way
   }
   return response;
+}
+
+// A page address can carry something private: an invite or unsubscribe code, a record id, an email address.
+// Any part that looks like one becomes ":id" here, so it never leaves the site. /invite/k3J9xQ2mP7vR4tYw8zL1 -> /invite/:id/
+export function redactPath(path) {
+  let p = String(path || "/");
+  try { p = decodeURIComponent(p); } catch { /* keep as sent */ }
+  return p.split("/").map((seg) => isIdLike(seg) ? ":id" : seg).join("/") || "/";
+}
+
+export function isIdLike(seg) {
+  if (!seg) return false;
+  const base = seg.replace(/\.[a-z0-9]{1,5}$/i, "");
+  if (seg.includes("@")) return true;                                                     // an email address
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(base)) return true; // a uuid
+  if (/^[0-9a-f]{12,}$/i.test(base) && /[0-9]/.test(base)) return true;                   // a hex id or hash
+  if (/^\d{5,}$/.test(base)) return true;                                                 // a long number
+  const slug = base.includes("-") && base.split("-").every((w) => w.length > 0 && w.length <= 12);             // words-and-dates-like-this
+  if (base.length >= 16 && /[0-9]/.test(base) && /[a-z]/i.test(base) && !slug) return true;            // a random code
+  return false;
 }
