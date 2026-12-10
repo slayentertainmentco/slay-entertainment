@@ -27,6 +27,7 @@ const BOT = /bot\b|bot\/|bots?[;) ]|crawl|spider|slurp|scrap|preview|monitor|upt
 
 export function shouldCount(request, response) {
   if (request.method !== "GET") return false;
+  if (/\.(workers|pages)\.dev$/i.test(new URL(request.url).hostname)) return false; // previews and test addresses
   if (!response || response.status !== 200) return false;
   if (!(response.headers.get("content-type") || "").toLowerCase().includes("text/html")) return false;
   const h = request.headers;
@@ -78,7 +79,7 @@ export async function sendVisit(site, request, env) {
     const init = { method: "POST", headers: { "content-type": "application/json", "x-counter-key": key }, body };
     if (env.VISIT_COUNTER && typeof env.VISIT_COUNTER.fetch === "function") {
       await env.VISIT_COUNTER.fetch("https://visit-counter/v1/hit", init);
-    } else if (typeof env.VISIT_COUNTER_URL === "string" && env.VISIT_COUNTER_URL.startsWith("https://")) {
+    } else if (typeof env.VISIT_COUNTER_URL === "string" && /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(env.VISIT_COUNTER_URL)) { // http only on this Mac
       await fetch(env.VISIT_COUNTER_URL.replace(/\/+$/, "") + "/v1/hit", init);
     }
   } catch {
