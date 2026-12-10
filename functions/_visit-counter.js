@@ -25,9 +25,10 @@
 
 const BOT = /bot\b|bot\/|bots?[;) ]|crawl|spider|slurp|scrap|preview|monitor|uptime|pingdom|statuscake|lighthouse|pagespeed|headless|phantom|puppeteer|playwright|selenium|cypress|curl|wget|python|httpie|axios|node-fetch|undici|go-http|java\/|okhttp|libwww|apache-httpclient|guzzle|facebookexternalhit|facebookcatalog|meta-externalagent|whatsapp|telegram|discord|slack|skype|embedly|quora|pinterest|vkshare|bingpreview|yandex|baidu|duckduck|ahrefs|semrush|mj12|dotbot|petal|bytespider|gptbot|chatgpt|oai-searchbot|claude|anthropic|perplexity|ccbot|amazonbot|applebot|google-|googleother|feedfetcher|validator|checker|scanner|nuclei|zgrab|masscan|censys|shodan|expanse/i;
 
+const DEFAULT_URL = "https://visit-counter.nicolakharvey.workers.dev";
+
 export function shouldCount(request, response) {
   if (request.method !== "GET") return false;
-  if (/\.(workers|pages)\.dev$/i.test(new URL(request.url).hostname)) return false; // previews and test addresses
   if (!response || response.status !== 200) return false;
   if (!(response.headers.get("content-type") || "").toLowerCase().includes("text/html")) return false;
   const h = request.headers;
@@ -79,8 +80,10 @@ export async function sendVisit(site, request, env) {
     const init = { method: "POST", headers: { "content-type": "application/json", "x-counter-key": key }, body };
     if (env.VISIT_COUNTER && typeof env.VISIT_COUNTER.fetch === "function") {
       await env.VISIT_COUNTER.fetch("https://visit-counter/v1/hit", init);
-    } else if (typeof env.VISIT_COUNTER_URL === "string" && /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(env.VISIT_COUNTER_URL)) { // http only on this Mac
-      await fetch(env.VISIT_COUNTER_URL.replace(/\/+$/, "") + "/v1/hit", init);
+    } else {
+      // The live counter unless the site names another. http only to this Mac (local checks).
+      const base = typeof env.VISIT_COUNTER_URL === "string" && env.VISIT_COUNTER_URL ? env.VISIT_COUNTER_URL : DEFAULT_URL;
+      if (/^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(base)) await fetch(base.replace(/\/+$/, "") + "/v1/hit", init);
     }
   } catch {
     // Counting must never cost a visitor anything.
@@ -100,7 +103,10 @@ export function withVisitCounter(site, request, response, env, ctx) {
       out.headers.set("cache-control", "no-store");
       return out;
     }
-    if (shouldCount(request, response)) ctx.waitUntil(sendVisit(site, request, env));
+    // A preview or workers.dev address is not counted, unless it is the site's own public address.
+    const host = new URL(request.url).hostname.toLowerCase();
+    const preview = /\.(workers|pages)\.dev$/.test(host) && host !== site;
+    if (!preview && shouldCount(request, response)) ctx.waitUntil(sendVisit(site, request, env));
   } catch {
     // never in the way
   }
