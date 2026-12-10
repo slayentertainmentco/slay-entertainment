@@ -103,6 +103,16 @@ export function withVisitCounter(site, request, response, env, ctx) {
       out.headers.set("cache-control", "no-store");
       return out;
     }
+    // Nicola's own connections (OWNER_IPS, a secret list of addresses and IPv6 /64 prefixes): a visit from one is
+    // not counted, and the device gets the same opt-out cookie as ?vc=off, so it stays out when it is somewhere else.
+    if (isOwner(request.headers.get("cf-connecting-ip"), env && env.OWNER_IPS)) {
+      const page = response.status === 200 && /text\/html/i.test(response.headers.get("content-type") || "");
+      if (!page || /(?:^|;\s*)vc_off=1(?:;|$)/.test(request.headers.get("cookie") || "")) return response;
+      const out = new Response(response.body, response);
+      out.headers.append("set-cookie", "vc_off=1; Max-Age=31536000; Path=/; Secure; HttpOnly; SameSite=Lax");
+      out.headers.set("cache-control", "private, no-store");
+      return out;
+    }
     // A preview or workers.dev address is not counted, unless it is the site's own public address.
     const host = new URL(request.url).hostname.toLowerCase();
     const preview = /\.(workers|pages)\.dev$/.test(host) && host !== site;
@@ -111,6 +121,25 @@ export function withVisitCounter(site, request, response, env, ctx) {
     // never in the way
   }
   return response;
+}
+
+// True when ip is on the list: an exact address, or an IPv6 address inside a listed "prefix/64".
+export function isOwner(ip, list) {
+  if (typeof ip !== "string" || !ip || typeof list !== "string" || !list) return false;
+  const a = ip.trim().toLowerCase();
+  return list.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean).some((e) => {
+    if (e.endsWith("/64")) { const p = v6groups(e.slice(0, -3)), q = v6groups(a); return !!p && !!q && p.slice(0, 4).join(":") === q.slice(0, 4).join(":"); }
+    return a === e;
+  });
+}
+
+function v6groups(a) {
+  if (!a.includes(":")) return null;
+  const [head, tail] = a.split("::");
+  const h = head ? head.split(":") : [], t = tail !== undefined && tail ? tail.split(":") : [];
+  const g = tail === undefined ? h : [...h, ...Array(8 - h.length - t.length).fill("0"), ...t];
+  if (g.length !== 8 || g.some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return null;
+  return g.map((x) => parseInt(x, 16).toString(16));
 }
 
 // A page address can carry something private: an invite or unsubscribe code, a record id, an email address.
